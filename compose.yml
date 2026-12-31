@@ -1,0 +1,9 @@
+services:
+  garage:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "4321:4321"
+    volumes:
+      # O UID 1000 do container precisa poder gravar em ./appdata no host.
+      - ./appdata:/app/data
