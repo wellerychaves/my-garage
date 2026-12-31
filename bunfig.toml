@@ -1,0 +1,13 @@
+[fmt]
+printWidth = 100
+semi = false
+sortImports = true
+sortTailwindcss = true
+
+[lint]
+typeAware = true
+
+[lint.rules]
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-floating-promises" = "error"
+eqeqeq = ["error", "smart"]
