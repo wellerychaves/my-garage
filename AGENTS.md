@@ -1,22 +1,102 @@
-## Development
+# Minha Garagem (`my-garage`)
 
-When starting the dev server, use background mode:
+Site pessoal para registrar os dados de **um** carro (só gasolina): abastecimentos, manutenções e pendências. Roda em servidor doméstico, acessado pela rede local ou VPN, usado principalmente pelo celular.
 
+## Skills
+
+- **ponytail**: em toda tarefa de código.
+- **modern-web-guidance**: em toda tarefa de HTML, CSS ou JavaScript de cliente.
+
+## Princípio (ponytail)
+
+Antes de escrever código, pare no primeiro degrau que resolver:
+
+1. Precisa existir? Se não, não faça.
+2. Já existe no projeto? Reaproveite.
+3. O Bun resolve?
+4. A plataforma web ou o Astro resolvem?
+5. Uma dependência já instalada resolve?
+6. Só então escreva o mínimo que funcione.
+
+Simplicidade não dispensa validação de entrada, proteção contra perda de dados e acessibilidade.
+
+## Stack
+
+- Bun 1.5 (versão fixada no projeto) e TypeScript estrito
+- Astro com SSR (`@astrojs/node`, executado com `bun --bun`)
+- Tailwind CSS via `@tailwindcss/vite`
+- React apenas em ilha, se a interatividade exigir
+
+Prefira sempre o nativo do Bun: `bun:sqlite`, `Bun.Image`, `Bun.file`/`Bun.write`, `Bun.randomUUIDv7`, `bun test`. Não adicione ORM, sharp, Vitest, ESLint ou Prettier.
+
+## Comandos
+
+```sh
+bun install
+bun --bun astro dev --background   # servidor de desenvolvimento, sempre em segundo plano
+bun --bun astro dev status
+bun --bun astro dev logs
+bun --bun astro dev stop
+bun --bun run build
+bun check        # tipos
+bun lint
+bun fmt
+bun test
 ```
-astro dev --background
-```
 
-Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`.
+O `bun check` não cobre arquivos `.astro`: mantenha a lógica em arquivos `.ts`.
+`bun lint` e `bun fmt` também não processam arquivos `.astro`; valide neles só a marcação e mantenha a lógica tipada em `.ts`.
 
-## Documentation
+## Documentação
 
-Full documentation: https://docs.astro.build
+Documentação do Astro: https://docs.astro.build. Consulte o guia antes de trabalhar no assunto:
 
-Consult these guides before working on related tasks:
+- [Páginas, rotas dinâmicas e middleware](https://docs.astro.build/en/guides/routing/)
+- [Componentes Astro](https://docs.astro.build/en/basics/astro-components/)
+- [Componentes React em ilhas](https://docs.astro.build/en/guides/framework-components/)
+- [Estilos e Tailwind](https://docs.astro.build/en/guides/styling/)
 
-- [Adding pages, dynamic routes, or middleware](https://docs.astro.build/en/guides/routing/)
-- [Working with Astro components](https://docs.astro.build/en/basics/astro-components/)
-- [Using React, Vue, Svelte, or other framework components](https://docs.astro.build/en/guides/framework-components/)
-- [Adding or managing content](https://docs.astro.build/en/guides/content-collections/)
-- [Adding styles or using Tailwind](https://docs.astro.build/en/guides/styling/)
-- [Supporting multiple languages](https://docs.astro.build/en/guides/internationalization/)
+## Privacidade
+
+- A pasta persistente `appdata/` do host (montada em `/app/data` no container), bancos SQLite e arquivos `.env` ficam fora do Git e da imagem Docker (`.gitignore` e `.dockerignore`).
+- Testes e exemplos usam somente dados fictícios.
+
+## Fora do escopo
+
+Vários veículos, login e usuários, flex/etanol, IPVA, app nativo, OBD, API REST separada.
+
+## Funcionalidades
+
+- **Abastecimentos:** data, km, litros, valor total, tanque cheio, registro anterior esquecido.
+- **Manutenções:** data, km, descrição, valor, oficina, próxima por km e/ou data (opcionais).
+- **Pendências:** descrição, prioridade, custo estimado, prazo (opcional). "Resolver" cria uma manutenção e conclui a pendência na mesma transação.
+- **Anexos:** fotos ligadas a qualquer um dos três registros.
+- **Início:** km atual, último consumo, gasto do mês, próximas manutenções, pendências urgentes.
+
+## Regras de dados
+
+- Dinheiro em centavos, volume em mililitros, km inteiro. Nunca float para armazenar.
+- Datas em texto `YYYY-MM-DD`.
+- Preço por litro e consumo são calculados, não armazenados.
+- Consumo (tanque cheio a tanque cheio): distância entre dois cheios dividida pelos litros abastecidos depois do primeiro, até o segundo, inclusive. Parciais entram na soma. Intervalo com registro esquecido não tem consumo.
+- Consultas sempre parametrizadas. `PRAGMA foreign_keys = ON` e `journal_mode = WAL`.
+- Schema em SQL puro, com migrações numeradas controladas por `PRAGMA user_version`.
+
+## Fotos
+
+- Arquivos em `data/uploads/AAAA/MM/`, nunca como BLOB. O banco guarda o caminho relativo.
+- Aceitar JPEG, PNG e WebP (HEIC não funciona no Bun.Image em Linux).
+- Validar o conteúdo e o tamanho no servidor. Nome gerado pelo servidor.
+- Processar com `Bun.Image`: lado maior até 2000 px, sem ampliar, JPEG qualidade 80.
+- Excluir um registro também exclui seus anexos, no banco e no disco.
+
+## Backup
+
+Tudo que é persistente fica em `data/`. O backup diário gera a cópia do banco com `VACUUM INTO` e leva junto `uploads/`, para fora do servidor.
+
+## Código
+
+- Interface em português (pt-BR); formatação com `Intl`.
+- Formulários HTML nativos, funcionando sem JavaScript sempre que possível.
+- Layout pensado primeiro para o celular.
+- Todo cálculo (consumo, próximas manutenções) tem teste em `bun test`.
