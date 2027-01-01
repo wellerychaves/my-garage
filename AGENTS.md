@@ -67,7 +67,7 @@ Vários veículos, login e usuários, flex/etanol, IPVA, app nativo, OBD, API RE
 
 ## Funcionalidades
 
-- **Abastecimentos:** data, km, litros, valor total, tanque cheio, registro anterior esquecido.
+- **Abastecimentos:** data, km, tipo de gasolina (comum/aditivada), litros, valor total e registro anterior esquecido.
 - **Manutenções:** data, km, descrição, valor, oficina, próxima por km e/ou data (opcionais).
 - **Pendências:** descrição, prioridade, custo estimado, prazo (opcional). "Resolver" cria uma manutenção e conclui a pendência na mesma transação.
 - **Anexos:** fotos ligadas a qualquer um dos três registros.
@@ -78,9 +78,12 @@ Vários veículos, login e usuários, flex/etanol, IPVA, app nativo, OBD, API RE
 - Dinheiro em centavos, volume em mililitros, km inteiro. Nunca float para armazenar.
 - Datas em texto `YYYY-MM-DD`.
 - Preço por litro e consumo são calculados, não armazenados.
-- Consumo (tanque cheio a tanque cheio): distância entre dois cheios dividida pelos litros abastecidos depois do primeiro, até o segundo, inclusive. Parciais entram na soma. Intervalo com registro esquecido não tem consumo.
+- O tanque tem capacidade nominal de 46 L, definida como constante; recusar abastecimentos acima de 50 L.
+- Tipo de gasolina é obrigatório e aceita apenas `comum` ou `aditivada`. Não separar nem calcular o consumo por tipo.
+- Média geral aproximada (km/L) = soma das distâncias dos trechos contínuos dividida pelos litros depois do primeiro registro de cada trecho. Custo por km = soma dos valores depois do primeiro registro de cada trecho dividida pela distância total.
+- `previous_missed` inicia um novo trecho. Trechos com menos de dois registros não entram nas médias. Os indicadores são preliminares enquanto o volume contado for menor que 460 L; sem trecho válido, não mostrar média.
 - Consultas sempre parametrizadas. `PRAGMA foreign_keys = ON` e `journal_mode = WAL`.
-- Schema em SQL puro, com migrações numeradas controladas por `PRAGMA user_version`.
+- Schema em SQL puro. Enquanto não houver dados reais, alterar o schema inicial e recriar o banco sem criar migração nova. Depois que houver dados reais, usar migrações numeradas controladas por `PRAGMA user_version`.
 
 ## Fotos
 
