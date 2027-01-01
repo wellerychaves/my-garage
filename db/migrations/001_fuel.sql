@@ -23,3 +23,12 @@ CREATE TABLE maintenances (
 ) STRICT;
 
 CREATE INDEX maintenances_by_date ON maintenances (date DESC, id DESC);
+
+CREATE TABLE pending_items (
+	id INTEGER PRIMARY KEY,
+	description TEXT NOT NULL CHECK (length(trim(description)) BETWEEN 1 AND 300),
+	priority TEXT NOT NULL CHECK (priority IN ('urgente', 'normal', 'sem_pressa')),
+	completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1))
+) STRICT;
+
+CREATE INDEX pending_items_by_completion ON pending_items (completed, id);

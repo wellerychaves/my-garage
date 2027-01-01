@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Fueling } from './fuel'
 import type { Maintenance } from './maintenance'
+import { orderOpenPendingItems, validatePendingDescription, type PendingItem, type PendingPriority } from './pending'
 
 const dataDir = process.env.DATA_DIR ?? join(process.cwd(), 'data')
 mkdirSync(dataDir, { recursive: true })
@@ -149,4 +150,45 @@ export function saveMaintenance(
 
 export function deleteMaintenance(id: number): void {
 	db.query('DELETE FROM maintenances WHERE id = ?').run(id)
+}
+
+type PendingRow = {
+	id: number
+	description: string
+	priority: PendingPriority
+	completed: number
+}
+
+function pendingFromRow(row: PendingRow): PendingItem {
+	return { id: row.id, description: row.description, priority: row.priority, completed: Boolean(row.completed) }
+}
+
+export function listPendingItems(completed: boolean): PendingItem[] {
+	const items = (db.query('SELECT * FROM pending_items WHERE completed = ? ORDER BY id ASC').all(Number(completed)) as PendingRow[]).map(pendingFromRow)
+	return completed ? items : orderOpenPendingItems(items)
+}
+
+export function getPendingItem(id: number): PendingItem | null {
+	const row = db.query('SELECT * FROM pending_items WHERE id = ?').get(id) as PendingRow | null
+	return row ? pendingFromRow(row) : null
+}
+
+export function savePendingItem(description: string, priority: PendingPriority, id?: number): string | null {
+	const cleanDescription = description.trim()
+	const error = validatePendingDescription(cleanDescription)
+	if (error) return error
+	if (id !== undefined) {
+		db.query('UPDATE pending_items SET description = ?, priority = ? WHERE id = ?').run(cleanDescription, priority, id)
+	} else {
+		db.query('INSERT INTO pending_items (description, priority) VALUES (?, ?)').run(cleanDescription, priority)
+	}
+	return null
+}
+
+export function setPendingCompleted(id: number, completed: boolean): void {
+	db.query('UPDATE pending_items SET completed = ? WHERE id = ?').run(Number(completed), id)
+}
+
+export function deletePendingItem(id: number): void {
+	db.query('DELETE FROM pending_items WHERE id = ?').run(id)
 }
