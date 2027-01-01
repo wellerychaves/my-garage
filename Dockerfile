@@ -1,11 +1,11 @@
-FROM oven/bun:1.5.0 AS build
+FROM oven/bun:1.5-slim AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY . .
 RUN bun --bun run build
 
-FROM oven/bun:1.5.0 AS production
+FROM oven/bun:1.5-slim AS production
 WORKDIR /app
 ENV HOST=0.0.0.0 PORT=4321 DATA_DIR=/app/data
 COPY package.json bun.lock ./
