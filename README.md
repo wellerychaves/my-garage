@@ -4,7 +4,7 @@
 
 Minha Garagem é um site pessoal para acompanhar os registros de um carro a gasolina. A proposta é facilitar, principalmente pelo celular, o histórico de abastecimentos e manutenções, além de ajudar a lembrar pendências e custos.
 
-O projeto está na fase de base técnica: as telas e o registro desses dados ainda não foram implementados. A intenção é rodá-lo em um servidor doméstico e acessá-lo pela rede local ou por VPN.
+A tela de abastecimentos já registra e lista os abastecimentos do carro. O projeto é pensado para rodar em um servidor doméstico e ser acessado pela rede local ou por VPN.
 
 ## Para executar
 
@@ -46,8 +46,8 @@ O Compose publica a porta `4321` em todas as interfaces do host. Deixe o acesso 
 Os dados persistentes ficam em `appdata/`, ao lado do `compose.yml`, e não entram no Git nem na imagem Docker. O container roda como UID 1000, então prepare a pasta com permissão de escrita:
 
 ```sh
-mkdir -p appdata
-sudo chown -R 1000:1000 appdata
+mkdir -p appdata backups
+sudo chown -R 1000:1000 appdata backups
 docker compose up --build -d
 ```
 
@@ -56,6 +56,47 @@ Acesse `http://IP-DO-SERVIDOR:4321`, substituindo pelo endereço local do servid
 ```sh
 docker compose logs -f
 docker compose down
+```
+
+### Backup e restauração
+
+O serviço grava backups em `/app/backups`, montado no host em `./backups` por padrão. Para manter cópias fora do servidor, escolha em `BACKUP_DIR` um disco externo ou armazenamento de rede montado no host. Defina o caminho no `.env` ao lado do `compose.yml`, por exemplo:
+
+```sh
+BACKUP_DIR=/mnt/backups/minha-garagem
+```
+
+Crie a pasta e dê permissão ao UID 1000 do container:
+
+```sh
+sudo mkdir -p /mnt/backups/minha-garagem
+sudo chown 1000:1000 /mnt/backups/minha-garagem
+```
+
+Gere um backup manualmente com o container em execução:
+
+```sh
+docker compose exec -T garage bun /app/scripts/backup.ts
+```
+
+Cada backup fica numa pasta com data e hora UTC, contendo `garage.sqlite` criado com `VACUUM INTO` e `uploads/` quando existir. O script confere a integridade do banco copiado e mantém os 30 backups mais recentes. Backups antigos só são removidos depois que a nova cópia do banco e dos anexos terminar.
+
+Para agendar diariamente às 03:00 no host, abra o crontab com `crontab -e` e adicione a linha, ajustando o caminho do projeto:
+
+```cron
+0 3 * * * cd /caminho/absoluto/my-garage && docker compose exec -T garage bun /app/scripts/backup.ts >> /caminho/absoluto/my-garage-backup.log 2>&1
+```
+
+Para restaurar um backup, pare o serviço, preserve o banco atual, copie o banco e os anexos escolhidos e inicie o serviço:
+
+```sh
+docker compose stop garage
+cp appdata/garage.sqlite appdata/garage.sqlite.before-restore
+cp /caminho/do/backup/garage.sqlite appdata/garage.sqlite
+rm -f appdata/garage.sqlite-wal appdata/garage.sqlite-shm
+rm -rf appdata/uploads
+if [ -d /caminho/do/backup/uploads ]; then cp -a /caminho/do/backup/uploads appdata/uploads; fi
+docker compose up -d garage
 ```
 
 Se usar Git Sync do Arcane, habilite **Sync Files**. Como a imagem é construída com `build: .`, o Arcane precisa sincronizar o `Dockerfile` e os arquivos do projeto junto com o Compose. A pasta `appdata/` fica no host e não é sincronizada pelo Git.
