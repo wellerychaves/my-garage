@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Fueling } from './fuel'
+import type { Maintenance } from './maintenance'
 
 const dataDir = process.env.DATA_DIR ?? join(process.cwd(), 'data')
 mkdirSync(dataDir, { recursive: true })
@@ -67,4 +68,85 @@ export function saveFueling(fueling: Omit<Fueling, 'id'>, id?: number): string |
 
 export function deleteFueling(id: number): void {
 	db.query('DELETE FROM fuelings WHERE id = ?').run(id)
+}
+
+type MaintenanceRow = {
+	id: number
+	date: string
+	odometer_km: number
+	description: string
+	total_cost_cents: number
+	workshop: string | null
+	next_odometer_km: number | null
+	next_date: string | null
+	completed_by_id: number | null
+}
+
+function maintenanceFromRow(row: MaintenanceRow): Maintenance {
+	return {
+		id: row.id,
+		date: row.date,
+		odometerKm: row.odometer_km,
+		description: row.description,
+		totalCostCents: row.total_cost_cents,
+		workshop: row.workshop,
+		nextOdometerKm: row.next_odometer_km,
+		nextDate: row.next_date,
+		completedById: row.completed_by_id,
+	}
+}
+
+export function listMaintenances(): Maintenance[] {
+	return (db.query('SELECT * FROM maintenances ORDER BY date DESC, id DESC').all() as MaintenanceRow[]).map(maintenanceFromRow)
+}
+
+export function getMaintenance(id: number): Maintenance | null {
+	const row = db.query('SELECT * FROM maintenances WHERE id = ?').get(id) as MaintenanceRow | null
+	return row ? maintenanceFromRow(row) : null
+}
+
+export function currentOdometerKm(): number {
+	const row = db.query(`SELECT MAX(odometer_km) AS odometer_km FROM (
+		SELECT odometer_km FROM fuelings UNION ALL SELECT odometer_km FROM maintenances
+	)`).get() as { odometer_km: number | null }
+	return row.odometer_km ?? 0
+}
+
+export function saveMaintenance(
+	maintenance: Omit<Maintenance, 'id' | 'completedById'>,
+	id?: number,
+	completesId?: number,
+): string | null {
+	if (completesId !== undefined) {
+		const source = getMaintenance(completesId)
+		if (!source || source.completedById !== null) return 'Este aviso já foi encerrado ou não existe.'
+	}
+
+	db.exec('BEGIN IMMEDIATE')
+	try {
+		let savedId = id
+		if (id !== undefined) {
+			db.query(`UPDATE maintenances SET date=?, odometer_km=?, description=?, total_cost_cents=?, workshop=?, next_odometer_km=?, next_date=? WHERE id=?`)
+				.run(maintenance.date, maintenance.odometerKm, maintenance.description, maintenance.totalCostCents, maintenance.workshop, maintenance.nextOdometerKm, maintenance.nextDate, id)
+		} else {
+			const result = db.query(`INSERT INTO maintenances (date, odometer_km, description, total_cost_cents, workshop, next_odometer_km, next_date) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+				.run(maintenance.date, maintenance.odometerKm, maintenance.description, maintenance.totalCostCents, maintenance.workshop, maintenance.nextOdometerKm, maintenance.nextDate) as { lastInsertRowid: number | bigint }
+			savedId = Number(result.lastInsertRowid)
+		}
+
+		if (completesId !== undefined && savedId !== undefined) {
+			const result = db.query('UPDATE maintenances SET completed_by_id=? WHERE id=? AND completed_by_id IS NULL').run(savedId, completesId) as { changes: number }
+			if (result.changes !== 1) throw new Error('maintenance_notice_already_closed')
+		}
+		db.exec('COMMIT')
+		return null
+	} catch (error) {
+		db.exec('ROLLBACK')
+		if (error instanceof Error && error.message === 'maintenance_notice_already_closed') return 'Este aviso já foi encerrado ou não existe.'
+		throw error
+	}
+}
+
+export function deleteMaintenance(id: number): void {
+	db.query('DELETE FROM maintenances WHERE id = ?').run(id)
 }
