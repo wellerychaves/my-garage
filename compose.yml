@@ -4,6 +4,10 @@ services:
     restart: unless-stopped
     ports:
       - "4321:4321"
+    environment:
+      BACKUP_DIR: /app/backups
     volumes:
       # O UID 1000 do container precisa poder gravar em ./appdata no host.
       - ./appdata:/app/data
+      # BACKUP_DIR no .env escolhe o diretório de backups do host.
+      - ${BACKUP_DIR:-./backups}:/app/backups
