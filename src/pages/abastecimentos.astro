@@ -1,0 +1,214 @@
+---
+import '../styles/global.css'
+import SiteHeader from '../components/SiteHeader.astro'
+import { deleteFueling, getFueling, listFuelings, saveFueling } from '../lib/database'
+import { calculateFuelSummary, calculatePricePerLiterCents, deriveVolumeMl, formatLiters, isFuelType, isValidDate, MAX_FUELING_VOLUME_ML, parsePositiveDecimal, type Fueling } from '../lib/fuel'
+
+const todayParts = new Intl.DateTimeFormat('pt-BR', {
+	year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/Sao_Paulo',
+}).formatToParts(new Date())
+const today = `${todayParts.find((part) => part.type === 'year')?.value}-${todayParts.find((part) => part.type === 'month')?.value}-${todayParts.find((part) => part.type === 'day')?.value}`
+const postForm = Astro.request.method === 'POST' ? await Astro.request.formData() : null
+let error = ''
+let editing: Fueling | null = null
+
+if (postForm) {
+	const action = String(postForm.get('action') ?? '')
+	const id = Number(postForm.get('id'))
+
+	if (action === 'delete' && Number.isSafeInteger(id) && id > 0) {
+		deleteFueling(id)
+		return Astro.redirect('/abastecimentos')
+	}
+
+	const date = String(postForm.get('date') ?? '')
+	const odometerKm = Number(postForm.get('odometerKm'))
+	const fuelTypeValue = postForm.get('fuelType')
+	const volumeInput = String(postForm.get('volumeLiters') ?? '').trim()
+	const priceInput = String(postForm.get('pricePerLiter') ?? '').trim()
+	let volumeMl = parsePositiveDecimal(volumeInput, 1000)
+	const pricePerLiterCents = parsePositiveDecimal(priceInput, 100)
+	const totalCostCents = parsePositiveDecimal(postForm.get('totalCost'), 100)
+	const previousMissed = postForm.get('previousMissed') === 'on'
+
+	if (!isValidDate(date)) error = 'Informe uma data válida.'
+	else if (!Number.isSafeInteger(odometerKm) || odometerKm <= 0) error = 'Informe uma quilometragem inteira maior que zero.'
+	else if (!isFuelType(fuelTypeValue)) error = 'Selecione gasolina comum ou aditivada.'
+	else if (totalCostCents === null) error = 'Informe um valor maior que zero, com até duas casas decimais.'
+	else if (volumeInput && volumeMl === null) error = 'Informe litros maiores que zero, com até três casas decimais.'
+	else if (volumeMl !== null && volumeMl > MAX_FUELING_VOLUME_ML) error = 'O máximo permitido por abastecimento é 50 L.'
+	else if (priceInput && pricePerLiterCents === null) error = 'Informe um preço por litro maior que zero, com até duas casas decimais.'
+	else if (action !== 'create' && action !== 'update') error = 'Ação inválida.'
+	else if (action === 'update' && (!Number.isSafeInteger(id) || id <= 0 || !getFueling(id))) error = 'Abastecimento não encontrado.'
+	else {
+		if (volumeMl === null && pricePerLiterCents !== null) volumeMl = deriveVolumeMl(totalCostCents, pricePerLiterCents)
+		if (volumeMl === null) error = 'Informe os litros ou o preço por litro junto com o valor total.'
+		else if (volumeMl > MAX_FUELING_VOLUME_ML) error = 'O máximo permitido por abastecimento é 50 L.'
+		else {
+			const saveError = saveFueling({ date, odometerKm, fuelType: fuelTypeValue, volumeMl, totalCostCents, previousMissed }, action === 'update' ? id : undefined)
+			if (saveError) error = saveError
+			else return Astro.redirect('/abastecimentos')
+		}
+	}
+
+	if (action === 'update' && Number.isSafeInteger(id)) editing = getFueling(id)
+} else {
+	const editId = Number(Astro.url.searchParams.get('editar'))
+	if (Number.isSafeInteger(editId) && editId > 0) editing = getFueling(editId)
+}
+
+const formDate = String(postForm?.get('date') ?? editing?.date ?? today)
+const allFuelings = listFuelings()
+const summary = calculateFuelSummary(allFuelings)
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' })
+const formatDate = (date: string) => dateFormat.format(new Date(`${date}T12:00:00Z`))
+const formatPricePerLiter = (fueling: Fueling) => currency.format((fueling.totalCostCents / fueling.volumeMl) * 10)
+const pricePerLiterInput = (fueling: Fueling) => ((calculatePricePerLiterCents(fueling.totalCostCents, fueling.volumeMl) ?? 0) / 100).toFixed(2)
+const field = (name: string, fallback: string) => String(postForm?.get(name) ?? fallback)
+const submittedFuelType = postForm?.get('fuelType') ?? null
+const selectedFuelType = isFuelType(submittedFuelType) ? submittedFuelType : editing?.fuelType
+const formOpen = Boolean(error || editing)
+---
+
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#fffbeb" />
+		<title>Abastecimentos | Minha Garagem</title>
+	</head>
+	<body>
+		<SiteHeader active="fuelings" />
+		<main class="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+			<header class="mb-8">
+				<h1 class="mt-1 text-3xl font-bold tracking-tight">Abastecimentos</h1>
+			</header>
+			{summary && (
+				<section aria-label="Resumo geral dos abastecimentos" class="mb-8 grid gap-3 rounded-2xl border border-green-200 bg-green-50 p-5 sm:grid-cols-2">
+					<article>
+						<h2 class="text-sm font-medium text-stone-700">Média geral aproximada</h2>
+						<p class="mt-1 text-2xl font-bold">{number.format(summary.averageKmPerLiter)} km/L</p>
+						{summary.preliminary && <p class="mt-1 text-sm font-medium text-amber-900">Preliminar</p>}
+					</article>
+					<article>
+						<h2 class="text-sm font-medium text-stone-700">Custo por km</h2>
+						<p class="mt-1 text-2xl font-bold">{currency.format(summary.costPerKmCents / 100)} / km</p>
+						{summary.preliminary && <p class="mt-1 text-sm font-medium text-amber-900">Preliminar</p>}
+					</article>
+					<p class="text-sm text-stone-600 sm:col-span-2">Base: {number.format(summary.distanceKm)} km e {formatLiters(summary.volumeMl)} somados em trechos contínuos.</p>
+				</section>
+			)}
+
+			<details class="form-disclosure mb-8 rounded-2xl border border-stone-200 bg-white shadow-sm" open={formOpen}>
+				<summary class="flex min-h-12 cursor-pointer select-none items-center gap-3 rounded-xl bg-green-800 px-5 py-2.5 font-semibold text-white hover:bg-green-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900">
+					<span>Novo abastecimento</span>
+					<span class="ml-auto flex items-center gap-2 text-sm font-medium">
+						<span class="disclosure-closed">Abrir formulário</span>
+						<span class="disclosure-open">Fechar formulário</span>
+						<span aria-hidden="true" class="disclosure-chevron text-xl leading-none">⌄</span>
+					</span>
+				</summary>
+				<section aria-labelledby="form-title" class="min-h-0 overflow-clip p-5 sm:p-6">
+					<h2 id="form-title" class="text-xl font-semibold">{editing ? 'Editar abastecimento' : 'Novo abastecimento'}</h2>
+				{error && <p role="alert" class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</p>}
+				<p class="mt-2 text-sm text-stone-600">Informe o valor total e os litros ou o preço por litro; o terceiro valor será calculado.</p>
+				<form action="/abastecimentos" method="post" aria-labelledby="form-title" data-fueling-form class="mt-5 grid gap-4 sm:grid-cols-2">
+					<input type="hidden" name="action" value={editing ? 'update' : 'create'} />
+					{editing && <input type="hidden" name="id" value={editing.id} />}
+					<label class="grid gap-1.5 text-sm font-medium">
+						<span>Data</span>
+						<input class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" type="date" name="date" required value={formDate} />
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						<span>Quilometragem (km)</span>
+						<input class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" type="number" name="odometerKm" inputmode="numeric" min="1" step="1" required value={field('odometerKm', String(editing?.odometerKm ?? ''))} />
+					</label>
+					<fieldset class="grid gap-2 sm:col-span-2">
+						<legend class="mb-1 text-sm font-medium">Tipo de gasolina (obrigatório)</legend>
+						<div class="grid gap-2 sm:grid-cols-2">
+							<label class="flex min-h-12 items-center gap-3 rounded-lg border border-stone-200 px-3 py-2.5 text-sm">
+								<input class="size-5 accent-green-700" type="radio" name="fuelType" value="comum" required checked={selectedFuelType === 'comum'} />
+								Gasolina comum
+							</label>
+							<label class="flex min-h-12 items-center gap-3 rounded-lg border border-stone-200 px-3 py-2.5 text-sm">
+								<input class="size-5 accent-green-700" type="radio" name="fuelType" value="aditivada" required checked={selectedFuelType === 'aditivada'} />
+								Gasolina aditivada
+							</label>
+						</div>
+					</fieldset>
+					<label class="grid gap-1.5 text-sm font-medium">
+						<span>Litros</span>
+						<input id="volume-liters" class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" type="number" name="volumeLiters" inputmode="decimal" min="0.001" max="50" step="0.001" aria-describedby="fuel-amount-help" value={field('volumeLiters', editing ? (editing.volumeMl / 1000).toFixed(3) : '')} />
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						<span>Valor total (R$)</span>
+						<input id="total-cost" class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" type="number" name="totalCost" inputmode="decimal" min="0.01" step="0.01" required aria-describedby="fuel-amount-help" value={field('totalCost', editing ? (editing.totalCostCents / 100).toFixed(2) : '')} />
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						<span>Preço por litro (R$)</span>
+						<input id="price-per-liter" class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" type="number" name="pricePerLiter" inputmode="decimal" min="0.01" step="0.01" aria-describedby="fuel-amount-help" value={field('pricePerLiter', editing ? pricePerLiterInput(editing) : '')} />
+					</label>
+					<p id="fuel-amount-help" class="text-sm text-stone-600 sm:col-span-2">Preencha o valor total e um dos campos: litros ou preço por litro.</p>
+					<fieldset class="grid gap-3 sm:col-span-2">
+						<legend class="mb-1 text-sm font-medium">Detalhe opcional</legend>
+						<label class="flex min-h-11 items-center gap-3 rounded-lg border border-stone-200 px-3 py-2.5 text-sm">
+							<input class="size-5 accent-green-700" type="checkbox" name="previousMissed" checked={postForm ? postForm.get('previousMissed') === 'on' : editing?.previousMissed ?? false} />
+							Abastecimento anterior esquecido
+						</label>
+					</fieldset>
+					<div class="flex flex-wrap items-center gap-3 sm:col-span-2">
+						<button class="min-h-12 rounded-lg bg-green-800 px-5 py-2.5 font-semibold text-white hover:bg-green-900" type="submit">{editing ? 'Salvar alterações' : 'Registrar abastecimento'}</button>
+						{editing && <a class="min-h-12 rounded-lg px-4 py-2.5 font-medium text-stone-700 underline underline-offset-2" href="/abastecimentos">Cancelar edição</a>}
+					</div>
+				</form>
+				</section>
+			</details>
+
+			<section aria-labelledby="history-title" class="mt-8">
+				<div class="mb-3 flex items-baseline justify-between gap-4">
+					<h2 id="history-title" class="text-xl font-semibold">Histórico</h2>
+					<p class="text-sm text-stone-600">{allFuelings.length} {allFuelings.length === 1 ? 'registro' : 'registros'}</p>
+				</div>
+				{allFuelings.length === 0 ? (
+					<p class="rounded-2xl border border-dashed border-stone-300 p-6 text-stone-600">Nenhum abastecimento registrado.</p>
+				) : (
+					<ul class="grid gap-3">
+						{allFuelings.map((fueling) => (
+							<li class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+								<div class="flex flex-wrap items-start justify-between gap-3">
+									<div>
+										<h3 class="font-semibold">{formatDate(fueling.date)} <span class="font-normal text-stone-600">· {number.format(fueling.odometerKm)} km</span></h3>
+						<p class="mt-1 text-sm font-medium text-green-900">Gasolina {fueling.fuelType}</p>
+										<p class="mt-1 text-sm text-stone-700">{formatLiters(fueling.volumeMl)} · {currency.format(fueling.totalCostCents / 100)}</p>
+						<p class="mt-1 text-sm text-stone-600">{formatPricePerLiter(fueling)} / L</p>
+										<div class="mt-2 flex flex-wrap gap-2 text-xs font-medium">
+											{fueling.previousMissed && <span class="rounded-full bg-amber-100 px-2.5 py-1 text-amber-900">Registro anterior esquecido</span>}
+										</div>
+									</div>
+									<div class="flex items-center gap-3">
+						<a class="min-h-12 rounded-lg px-3 py-3 text-sm font-semibold text-green-900 underline underline-offset-2" href={`/abastecimentos?editar=${fueling.id}`}>Editar</a>
+										<details class="relative">
+											<summary class="min-h-12 cursor-pointer list-none rounded-lg px-3 py-3 text-sm font-semibold text-red-800 underline underline-offset-2">Excluir</summary>
+							<form action="/abastecimentos" method="post" aria-label={`Excluir abastecimento de ${formatDate(fueling.date)}`} class="absolute right-0 z-10 mt-1 grid min-w-56 gap-2 rounded-xl border border-stone-200 bg-white p-3 shadow-lg">
+												<input type="hidden" name="action" value="delete" />
+												<input type="hidden" name="id" value={fueling.id} />
+												<p class="text-sm text-stone-800">Excluir este abastecimento?</p>
+												<button class="min-h-12 rounded-lg bg-red-800 px-3 py-2 font-semibold text-white hover:bg-red-900" type="submit">Confirmar exclusão</button>
+												</form>
+										</details>
+									</div>
+								</div>
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
+		</main>
+		<script>
+			import '../scripts/fueling-form'
+		</script>
+	</body>
+</html>

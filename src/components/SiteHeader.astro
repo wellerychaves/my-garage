@@ -1,0 +1,28 @@
+---
+interface Props {
+	active: 'fuelings' | 'maintenances'
+}
+
+const { active } = Astro.props
+const linkClass = 'min-h-12 rounded-t-lg border-b-2 px-4 py-3 text-sm font-medium'
+const activeClass = 'border-green-800 bg-green-50 font-bold text-green-950'
+const inactiveClass = 'border-transparent text-stone-700 hover:border-stone-400 hover:bg-stone-50'
+---
+
+<header class="border-b border-stone-200 bg-white">
+	<div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+		<a class="text-lg font-bold text-green-900" href="/abastecimentos">Minha Garagem</a>
+		<nav aria-label="Seções da garagem" class="flex flex-wrap gap-1">
+			<a
+				class:list={[linkClass, active === 'fuelings' ? activeClass : inactiveClass]}
+				href="/abastecimentos"
+				aria-current={active === 'fuelings' ? 'page' : undefined}
+			>Abastecimentos</a>
+			<a
+				class:list={[linkClass, active === 'maintenances' ? activeClass : inactiveClass]}
+				href="/manutencoes"
+				aria-current={active === 'maintenances' ? 'page' : undefined}
+			>Manutenções</a>
+		</nav>
+	</div>
+</header>
