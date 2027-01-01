@@ -1,0 +1,186 @@
+---
+import '../styles/global.css'
+import PendingEditor from '../components/PendingEditor.astro'
+import RecordActions from '../components/RecordActions.astro'
+import SiteHeader from '../components/SiteHeader.astro'
+import { deletePendingItem, getPendingItem, listPendingItems, savePendingItem, setPendingCompleted } from '../lib/database'
+import { isPendingPriority, type PendingItem, type PendingPriority } from '../lib/pending'
+
+const postForm = Astro.request.method === 'POST' ? await Astro.request.formData() : null
+const postAction = String(postForm?.get('action') ?? '')
+let error = ''
+let editing: PendingItem | null = null
+
+if (postForm) {
+	const id = Number(postForm.get('id'))
+	if (postAction === 'add' || postAction === 'update') {
+		const description = String(postForm.get('description') ?? '')
+		const priorityValue = postForm.get('priority')
+		if (!isPendingPriority(priorityValue)) error = 'Selecione uma prioridade válida.'
+		else if (postAction === 'update' && (!Number.isSafeInteger(id) || id <= 0 || !getPendingItem(id))) error = 'Pendência não encontrada.'
+		else {
+			error = savePendingItem(description, priorityValue, postAction === 'update' ? id : undefined) ?? ''
+			if (!error) return Astro.redirect('/pendencias')
+		}
+		if (postAction === 'update' && Number.isSafeInteger(id)) editing = getPendingItem(id)
+	} else if (postAction === 'toggle') {
+		if (Number.isSafeInteger(id) && id > 0 && getPendingItem(id)) {
+			setPendingCompleted(id, postForm.get('completed') === 'on')
+			return Astro.redirect('/pendencias')
+		}
+		error = 'Pendência não encontrada.'
+	} else if (postAction === 'delete') {
+		if (Number.isSafeInteger(id) && id > 0) {
+			deletePendingItem(id)
+			return Astro.redirect('/pendencias')
+		}
+		error = 'Pendência não encontrada.'
+	} else {
+		error = 'Ação inválida.'
+	}
+} else {
+	const editId = Number(Astro.url.searchParams.get('editar'))
+	if (Number.isSafeInteger(editId) && editId > 0) editing = getPendingItem(editId)
+}
+
+const openItems = listPendingItems(false)
+const completedItems = listPendingItems(true)
+const priorityLabels: Record<PendingPriority, string> = {
+	urgente: 'Urgente',
+	normal: 'Normal',
+	sem_pressa: 'Sem pressa',
+}
+const priorityClasses: Record<PendingPriority, string> = {
+	urgente: 'bg-red-100 text-red-900',
+	normal: 'bg-amber-100 text-amber-900',
+	sem_pressa: 'bg-green-100 text-green-900',
+}
+const addDescription = postAction === 'add' ? String(postForm?.get('description') ?? '') : ''
+const postedPriority = postAction === 'add' ? postForm?.get('priority') ?? null : null
+const addPriority: PendingPriority = isPendingPriority(postedPriority) ? postedPriority : 'normal'
+const editDescription = postAction === 'update' ? String(postForm?.get('description') ?? '') : editing?.description ?? ''
+const editPriorityValue = postAction === 'update' ? postForm?.get('priority') ?? null : editing?.priority ?? null
+const editPriority: PendingPriority = isPendingPriority(editPriorityValue) ? editPriorityValue : editing?.priority ?? 'normal'
+---
+
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#fffbeb" />
+		<title>Pendências | Minha Garagem</title>
+	</head>
+	<body>
+		<SiteHeader active="pending" />
+		<main class="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+			<header class="mb-6">
+				<h1 class="text-3xl font-bold tracking-tight">Pendências</h1>
+			</header>
+
+			<section aria-labelledby="add-title" class="mb-8 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
+				<h2 id="add-title" class="text-xl font-semibold">Adicionar pendência</h2>
+				{postAction === 'add' && error && <p role="alert" class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</p>}
+				<form action="/pendencias" method="post" aria-labelledby="add-title" class="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem_auto] sm:items-end">
+					<input type="hidden" name="action" value="add" />
+					<label class="grid gap-1.5 text-sm font-medium">
+						<span>O que precisa ser feito?</span>
+						<input class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" type="text" name="description" maxlength="300" required value={addDescription} />
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						<span>Prioridade</span>
+						<select class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" name="priority" required>
+							<option value="urgente" selected={addPriority === 'urgente'}>Urgente</option>
+							<option value="normal" selected={addPriority === 'normal'}>Normal</option>
+							<option value="sem_pressa" selected={addPriority === 'sem_pressa'}>Sem pressa</option>
+						</select>
+					</label>
+					<button class="min-h-12 rounded-lg bg-green-800 px-5 py-2.5 font-semibold text-white hover:bg-green-900" type="submit">Adicionar</button>
+				</form>
+			</section>
+
+			<section aria-labelledby="open-title" class="mb-8">
+				<div class="mb-3 flex items-baseline justify-between gap-4">
+					<h2 id="open-title" class="text-xl font-semibold">Em aberto</h2>
+					<p class="text-sm text-stone-600">{openItems.length}</p>
+				</div>
+				{openItems.length === 0 ? (
+					<p class="rounded-2xl border border-dashed border-stone-300 p-6 text-stone-600">Nenhuma pendência em aberto.</p>
+				) : (
+					<ul class="grid gap-3">
+						{openItems.map((item) => (
+							<li class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+								<div class="flex flex-wrap items-start justify-between gap-3">
+									<div class="flex min-w-0 items-start gap-3">
+										<form action="/pendencias" method="post" aria-label={`Marcar conclusão de ${item.description}`} class="flex min-h-12 items-center">
+											<input type="hidden" name="action" value="toggle" />
+											<input type="hidden" name="id" value={item.id} />
+											<label class="flex min-h-12 cursor-pointer items-center px-2">
+												<input class="size-5 accent-green-700" type="checkbox" name="completed" aria-label={`Concluída: ${item.description}`} checked={item.completed} />
+											</label>
+											<button class="min-h-12 rounded-lg px-3 py-2 text-sm font-semibold text-green-900 underline underline-offset-2" type="submit">Salvar estado</button>
+										</form>
+										<div class="min-w-0 pt-1">
+											<p class="break-words font-medium">{item.description}</p>
+											<p class:list={['mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', priorityClasses[item.priority]]}>{priorityLabels[item.priority]}</p>
+										</div>
+									</div>
+									<div class="flex items-center gap-2">
+										<RecordActions
+											editHref={`/pendencias?editar=${item.id}`}
+											postTo="/pendencias"
+											id={item.id}
+											label={`pendência ${item.description}`}
+											confirmation="Excluir esta pendência?"
+										/>
+									</div>
+								</div>
+								{editing?.id === item.id && <PendingEditor item={item} description={editDescription} priority={editPriority} error={error} />}
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
+
+			<details class="rounded-2xl border border-stone-200 bg-white shadow-sm" open={editing?.completed === true}>
+				<summary class="min-h-12 cursor-pointer rounded-xl px-5 py-3 text-lg font-semibold">Concluídos</summary>
+				{completedItems.length === 0 ? (
+					<p class="p-5 text-stone-600">Nenhuma pendência concluída.</p>
+				) : (
+					<ul class="grid gap-3 p-4 sm:p-5">
+						{completedItems.map((item) => (
+							<li class="rounded-xl border border-stone-200 p-4">
+								<div class="flex flex-wrap items-start justify-between gap-3">
+									<div class="flex min-w-0 items-start gap-3">
+										<form action="/pendencias" method="post" aria-label={`Reabrir ${item.description}`} class="flex min-h-12 items-center">
+											<input type="hidden" name="action" value="toggle" />
+											<input type="hidden" name="id" value={item.id} />
+											<label class="flex min-h-12 cursor-pointer items-center px-2">
+												<input class="size-5 accent-green-700" type="checkbox" name="completed" aria-label={`Concluída: ${item.description}`} checked={item.completed} />
+											</label>
+											<button class="min-h-12 rounded-lg px-3 py-2 text-sm font-semibold text-green-900 underline underline-offset-2" type="submit">Salvar estado</button>
+										</form>
+										<div class="min-w-0 pt-1">
+											<p class="break-words font-medium line-through">{item.description}</p>
+											<p class:list={['mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', priorityClasses[item.priority]]}>{priorityLabels[item.priority]}</p>
+										</div>
+									</div>
+									<div class="flex items-center gap-2">
+										<RecordActions
+											editHref={`/pendencias?editar=${item.id}`}
+											postTo="/pendencias"
+											id={item.id}
+											label={`pendência ${item.description}`}
+											confirmation="Excluir esta pendência?"
+										/>
+									</div>
+								</div>
+								{editing?.id === item.id && <PendingEditor item={item} description={editDescription} priority={editPriority} error={error} />}
+							</li>
+						))}
+					</ul>
+				)}
+			</details>
+		</main>
+	</body>
+</html>

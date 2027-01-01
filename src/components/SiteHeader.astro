@@ -1,6 +1,6 @@
 ---
 interface Props {
-	active: 'fuelings' | 'maintenances'
+	active: 'fuelings' | 'maintenances' | 'pending'
 }
 
 const { active } = Astro.props
@@ -23,6 +23,11 @@ const inactiveClass = 'border-transparent text-stone-700 hover:border-stone-400 
 				href="/manutencoes"
 				aria-current={active === 'maintenances' ? 'page' : undefined}
 			>Manutenções</a>
+			<a
+				class:list={[linkClass, active === 'pending' ? activeClass : inactiveClass]}
+				href="/pendencias"
+				aria-current={active === 'pending' ? 'page' : undefined}
+			>Pendências</a>
 		</nav>
 	</div>
 </header>

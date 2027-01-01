@@ -1,0 +1,34 @@
+---
+import type { PendingItem, PendingPriority } from '../lib/pending'
+
+interface Props {
+	item: PendingItem
+	description: string
+	priority: PendingPriority
+	error: string
+}
+
+const { item, description, priority, error } = Astro.props
+---
+
+<form action="/pendencias" method="post" aria-label={`Editar ${item.description}`} class="mt-3 grid gap-3 rounded-xl border border-stone-200 p-3 sm:grid-cols-2">
+	<input type="hidden" name="action" value="update" />
+	<input type="hidden" name="id" value={item.id} />
+	{error && <p role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-900 sm:col-span-2">{error}</p>}
+	<label class="grid gap-1.5 text-sm font-medium">
+		<span>Texto</span>
+		<input class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" type="text" name="description" maxlength="300" required value={description} />
+	</label>
+	<label class="grid gap-1.5 text-sm font-medium">
+		<span>Prioridade</span>
+		<select class="min-h-12 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base" name="priority" required>
+			<option value="urgente" selected={priority === 'urgente'}>Urgente</option>
+			<option value="normal" selected={priority === 'normal'}>Normal</option>
+			<option value="sem_pressa" selected={priority === 'sem_pressa'}>Sem pressa</option>
+		</select>
+	</label>
+	<div class="flex items-center gap-2 sm:col-span-2">
+		<button class="min-h-12 rounded-lg bg-green-800 px-4 py-2 font-semibold text-white hover:bg-green-900" type="submit">Salvar</button>
+		<a class="min-h-12 rounded-lg px-3 py-3 text-sm font-medium text-stone-700 underline underline-offset-2" href="/pendencias">Cancelar</a>
+	</div>
+</form>
