@@ -48,8 +48,19 @@ Os dados persistentes ficam em `appdata/`, ao lado do `compose.yml`, e não entr
 ```sh
 mkdir -p appdata backups
 sudo chown -R 1000:1000 appdata backups
-docker compose up --build -d
+docker compose pull
+docker compose up -d
 ```
+
+O GitHub Actions constrói a imagem em cada push para `main` e publica `ghcr.io/wellerychaves/my-garage:latest` no GitHub Container Registry. O servidor só baixa e executa essa imagem; não precisa receber o código-fonte nem compilar o Astro. Tags Git iniciadas por `v` também publicam uma imagem com essa tag, e cada build recebe uma tag com o SHA do commit.
+
+O pacote do GHCR pode ficar privado. Nesse caso, autentique o Docker no servidor com um token pessoal clássico do GitHub que tenha `read:packages`:
+
+```sh
+docker login ghcr.io --username wellerychaves
+```
+
+O Docker solicitará o token. Não o coloque no repositório nem no `.env`. Como alternativa, torne o pacote público nas configurações do pacote no GitHub para permitir o pull sem autenticação.
 
 Acesse `http://IP-DO-SERVIDOR:4321`, substituindo pelo endereço local do servidor. Para ver os logs ou parar o serviço:
 
@@ -99,4 +110,4 @@ if [ -d /caminho/do/backup/uploads ]; then cp -a /caminho/do/backup/uploads appd
 docker compose up -d garage
 ```
 
-Se usar Git Sync do Arcane, habilite **Sync Files**. Como a imagem é construída com `build: .`, o Arcane precisa sincronizar o `Dockerfile` e os arquivos do projeto junto com o Compose. A pasta `appdata/` fica no host e não é sincronizada pelo Git.
+Se usar Git Sync do Arcane, sincronize o `compose.yml` e configure as credenciais do GHCR no Arcane quando o pacote for privado. O Arcane não precisa sincronizar o `Dockerfile` nem os arquivos do projeto. A pasta `appdata/` fica no host e não é sincronizada pelo Git.

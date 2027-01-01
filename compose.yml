@@ -1,6 +1,7 @@
 services:
   garage:
-    build: .
+    image: ghcr.io/wellerychaves/my-garage:latest
+    pull_policy: always
     restart: unless-stopped
     ports:
       - "4321:4321"
